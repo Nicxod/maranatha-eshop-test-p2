@@ -10,8 +10,20 @@ import { createOrderSchema } from "shared";
 
 type OrderItem = { productName: string; unitPrice: number; qty: number; lineTotal: number };
 
-export function orderRoutes(deps: AppDeps): Hono {
+export type OrderDeps = AppDeps & { generateOrderCode?: () => string };
+
+function isDuplicateEntryError(err: unknown): boolean {
+  if (String(err).includes("ER_DUP_ENTRY")) return true;
+  if (typeof err === "object" && err !== null && "cause" in err) {
+    const cause = (err as { cause?: { code?: string; errno?: number } }).cause;
+    if (cause?.code === "ER_DUP_ENTRY" || cause?.errno === 1062) return true;
+  }
+  return false;
+}
+
+export function orderRoutes(deps: OrderDeps): Hono {
   const db = drizzle(deps.pool, { schema, mode: "default" });
+  const makeOrderCode = deps.generateOrderCode ?? generateOrderCode;
 
   const routes = new Hono();
 
@@ -65,7 +77,7 @@ export function orderRoutes(deps: AppDeps): Hono {
         const [result] = await db
           .insert(schema.orders)
           .values({
-            code: generateOrderCode(),
+            code: makeOrderCode(),
             memberId: memberId ?? null,
             customerName: input.customerName,
             customerEmail: input.customerEmail,
@@ -92,8 +104,7 @@ export function orderRoutes(deps: AppDeps): Hono {
           .limit(1);
         return c.json({ code: row?.code }, 201);
       } catch (e) {
-        const msg = String(e);
-        if (msg.includes("ER_DUP_ENTRY") && attempt < 2) continue; // kode tabrakan, coba lagi
+        if (isDuplicateEntryError(e) && attempt < 2) continue; // kode tabrakan, coba lagi
         throw e;
       }
     }

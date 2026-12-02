@@ -3,12 +3,12 @@ import type { AppDeps } from "./routes/products";
 import { productRoutes } from "./routes/products";
 import { adminAuthRoutes } from "./routes/admin-auth";
 import { memberAuthRoutes } from "./routes/member-auth";
-import { orderRoutes } from "./routes/orders";
+import { orderRoutes, type OrderDeps } from "./routes/orders";
 import { adminOrderRoutes } from "./routes/admin-orders";
 import { adminProductRoutes, type AdminProductDeps } from "./routes/admin-products";
 import { requireAdmin } from "./lib/auth";
 
-export function buildApp(deps: AdminProductDeps): Hono {
+export function buildApp(deps: AdminProductDeps & OrderDeps): Hono {
   const app = new Hono();
 
   app.get("/health", (c) => c.json({ ok: true }));
