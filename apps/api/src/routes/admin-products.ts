@@ -4,12 +4,13 @@ import { eq } from "drizzle-orm";
 import * as schema from "../db/schema";
 import type { AppDeps } from "./products";
 import { adminProductInputSchema } from "shared";
-import type { UploadPresigner } from "../lib/s3";
+import { createS3Presigner, type UploadPresigner } from "../lib/s3";
 
-export type AdminProductDeps = AppDeps & { uploads: UploadPresigner };
+export type AdminProductDeps = AppDeps & { uploads?: UploadPresigner };
 
 export function adminProductRoutes(deps: AdminProductDeps): Hono {
   const db = drizzle(deps.pool, { schema, mode: "default" });
+  const uploads = deps.uploads ?? createS3Presigner(deps.env);
 
   const routes = new Hono();
 
@@ -69,7 +70,7 @@ export function adminProductRoutes(deps: AdminProductDeps): Hono {
       return c.json({ error: "VALIDATION" }, 400);
     }
     try {
-      const presigned = await deps.uploads.createPresignedUpload({
+      const presigned = await uploads.createPresignedUpload({
         filename: body.filename,
         contentType: body.contentType,
       });

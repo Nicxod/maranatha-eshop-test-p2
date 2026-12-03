@@ -15,3 +15,16 @@ export async function runMigrations() {
     await pool.end();
   }
 }
+
+if (import.meta.main) {
+  process.env.DATABASE_URL ??= "mysql://root:root@localhost:3306/maranatha";
+  runMigrations()
+    .then(() => {
+      console.log("migrate done");
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}

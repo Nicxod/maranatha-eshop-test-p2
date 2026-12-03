@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import type { RowDataPacket } from "mysql2/promise";
 import { setupTestDb, getTestPool, teardownTestDb } from "./setup";
 import { buildApp } from "../src/app";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
@@ -31,7 +32,7 @@ const env: Env = {
 
 const cookie = `${ADMIN_COOKIE}=${adminToken(env.adminSessionSecret)}`;
 
-type ProductRow = { id: number; stock: number };
+type ProductRow = RowDataPacket & { id: number; stock: number };
 
 async function insertOrder(productId: number, qty: number, productName: string, unitPrice: number): Promise<number> {
   const subtotal = unitPrice * qty;
@@ -79,17 +80,19 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res.json()) as { status: string };
     expect(body.status).toBe("paid");
 
-    const [[order]] = await pool.query<[{ status: string; paid_at: Date | null }[]]>(
+    const [orders] = await pool.query<(RowDataPacket & { status: string; paid_at: Date | null })[]>(
       "SELECT status, paid_at FROM orders WHERE id = ?",
       [orderId]
     );
+    const order = orders[0];
     expect(order!.status).toBe("paid");
     expect(order!.paid_at).not.toBeNull();
 
-    const [[after]] = await pool.query<[{ stock: number }[]]>(
+    const [afterRows] = await pool.query<(RowDataPacket & { stock: number })[]>(
       "SELECT stock FROM products WHERE id = ?",
       [p.id]
     );
+    const after = afterRows[0];
     expect(after!.stock).toBe(p.stock - 2);
   });
 
@@ -102,10 +105,11 @@ describe("POST /api/admin/orders/:id/approve", () => {
       method: "POST",
       headers: { cookie },
     });
-    const [[before]] = await pool.query<[{ stock: number }[]]>(
+    const [beforeRows] = await pool.query<(RowDataPacket & { stock: number })[]>(
       "SELECT stock FROM products WHERE id = ?",
       [p.id]
     );
+    const before = beforeRows[0];
 
     const res2 = await app.request(`/api/admin/orders/${orderId}/approve`, {
       method: "POST",
@@ -115,10 +119,11 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res2.json()) as { error: string };
     expect(body.error).toBe("INVALID_STATE");
 
-    const [[after]] = await pool.query<[{ stock: number }[]]>(
+    const [afterRows] = await pool.query<(RowDataPacket & { stock: number })[]>(
       "SELECT stock FROM products WHERE id = ?",
       [p.id]
     );
+    const after = afterRows[0];
     expect(after!.stock).toBe(before!.stock);
   });
 
@@ -136,10 +141,11 @@ describe("POST /api/admin/orders/:id/approve", () => {
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe("OUT_OF_STOCK");
 
-    const [[order]] = await pool.query<[{ status: string }[]]>(
+    const [orderRows] = await pool.query<(RowDataPacket & { status: string })[]>(
       "SELECT status FROM orders WHERE id = ?",
       [orderId]
     );
+    const order = orderRows[0];
     expect(order!.status).toBe("pending");
   });
 
