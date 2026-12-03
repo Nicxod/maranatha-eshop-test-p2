@@ -6,27 +6,40 @@ Dokumen ini menjelaskan peta pengujian, cara menjalankan test, cara menulis test
 
 ## 1. Peta Test
 
-Saat ini suite yang tersedia adalah **integration test API** (`apps/api/tests/`, 7 file / 42 test) dan skrip smoke E2E (`scripts/smoke.sh`). Direktori unit test (`apps/api/tests/unit/`) dan E2E web (`apps/web/e2e/`) merupakan target pengembangan pada [TASK_FOR_YOU.md](../TASK_FOR_YOU.md).
+Suite pengujian di repositori ini terdiri dari **unit test** (`apps/api/tests/unit/`, 6 file / 16 test), **integration test API** (`apps/api/tests/`, 7 file / 47 test), **E2E test web Playwright** (`apps/web/e2e/`, 4 file / 4 test), serta skrip smoke E2E (`scripts/smoke.sh`).
 
-### Suite yang Sudah Tersedia
+### Unit Test (`apps/api/tests/unit/`)
+
+| File | Yang Diuji | Jenis | Kebutuhan |
+|---|---|---|---|
+| `apps/api/tests/unit/order-code.test.ts` | `generateOrderCode()`: format `ORD-` + 8 karakter alfabet tanpa `I/O/0/1` pada 1.000 sampel | Unit | Tanpa DB & tanpa jaringan |
+| `apps/api/tests/unit/auth.test.ts` | `adminToken()` & `adminPasswordMatches()` (termasuk panjang password berbeda) | Unit | Tanpa DB & tanpa jaringan |
+| `apps/api/tests/unit/member-session.test.ts` | `memberToken()` & `memberIdFromCookie()` (cookie valid, kosong, rusak, secret berbeda) | Unit | Tanpa DB & tanpa jaringan |
+| `apps/api/tests/unit/s3.test.ts` | `createS3Presigner()`: penolakan `INVALID_CONTENT_TYPE` dan key `products/<uuid>-<nama>` | Unit | Tanpa DB & tanpa jaringan |
+| `apps/api/tests/unit/env.test.ts` | `envFromProcess()`: env lengkap, default opsional, dan error `env <KEY> is required` | Unit | Tanpa DB & tanpa jaringan |
+| `apps/api/tests/unit/shared-schema.test.ts` | `createOrderSchema` (`shared`): email invalid, `qty` 1–99, `shippingAddress >= 10`, stripping field harga client | Unit | Tanpa DB & tanpa jaringan |
+
+### Integration Test API (`apps/api/tests/`)
 
 | File | Yang Diuji | Jenis | Kebutuhan |
 |---|---|---|---|
 | `apps/api/tests/db.test.ts` | Skema tabel, 8 produk seed, idempotensi `seed()`, keunikan `orders.code`, verifikasi password member demo | Integration | MySQL `:3308` (`mysql-test`) |
 | `apps/api/tests/products.test.ts` | `GET /health`, `GET /api/products` (hanya aktif), `GET /api/products/:id` (detail & 404 untuk tidak ada/inaktif) | Integration | MySQL `:3308` (`mysql-test`) |
 | `apps/api/tests/member-auth.test.ts` | `POST /api/auth/register` (201, `EMAIL_TAKEN` 409, password pendek 400), `login`, `me`, `logout` | Integration | MySQL `:3308` (`mysql-test`) |
-| `apps/api/tests/orders.test.ts` | `POST /api/orders` (kalkulasi total di server, snapshot item, sesi member, `PRODUCT_UNAVAILABLE`, `OUT_OF_STOCK`, `VALIDATION` & strip field harga), `GET /api/orders/:code` (tanpa PII email/telepon) | Integration | MySQL `:3308` (`mysql-test`) |
+| `apps/api/tests/orders.test.ts` | `POST /api/orders` (kalkulasi total di server, snapshot item, member vs guest `null`, retry `ER_DUP_ENTRY`, batas `qty` 99/100 & `productId`, `PRODUCT_UNAVAILABLE`, `OUT_OF_STOCK`, `VALIDATION`), `GET /api/orders/:code` (ISO string `createdAt`/`paidAt`, tanpa PII) | Integration | MySQL `:3308` (`mysql-test`) |
 | `apps/api/tests/admin-auth.test.ts` | `POST /api/admin/login` (cookie `HttpOnly` `SameSite=Lax`, `WRONG_PASSWORD`), `GET /api/admin/me` (guard secret), `POST /api/admin/logout` | Integration | MySQL `:3308` (`mysql-test`) |
 | `apps/api/tests/admin-orders.test.ts` | Auth guard `/api/admin/orders*`, `approve` (`pending` → `paid`, kurangi stok, `INVALID_STATE`, `OUT_OF_STOCK`), `cancel`, filter status & PII admin | Integration | MySQL `:3308` (`mysql-test`) |
-| `apps/api/tests/admin-products.test.ts` | Auth guard `/api/admin/products*`, CRUD produk admin (`create`, `patch` harga/stok/arsip), `POST /api/admin/uploads/presign` (whitelist tipe & ukuran) | Integration | MySQL `:3308` (`mysql-test`), tidak butuh jaringan MinIO aktif |
-| `scripts/smoke.sh` | Smoke E2E via `curl` + `python3`: buat order lewat web proxy → admin approve → cek status `paid` | E2E (CLI) | API `:8787`, Web `:5173`, MySQL `:3306` ter-seed |
+| `apps/api/tests/admin-products.test.ts` | Auth guard `/api/admin/products*`, CRUD produk admin (`create`, `patch` tampil di publik dengan nilai baru, arsip hilang dari publik), `POST /api/admin/uploads/presign` | Integration | MySQL `:3308` (`mysql-test`), tidak butuh jaringan MinIO aktif |
 
-### Target Suite Tambahan (Sesuai `TASK_FOR_YOU.md`)
+### E2E Test Web & Smoke (`apps/web/e2e/` & `scripts/`)
 
-| Lokasi Target | Yang Diuji | Jenis | Kebutuhan |
+| File | Yang Diuji | Jenis | Kebutuhan |
 |---|---|---|---|
-| `apps/api/tests/unit/*.test.ts` | Fungsi murni: `order-code.ts`, `auth.ts`, `member-session.ts`, `s3.ts`, `env.ts`, skema Zod `packages/shared` | Unit | Tanpa DB & tanpa jaringan |
-| `apps/web/e2e/*.spec.ts` | Alur UI browser: SSR produk, keranjang (`localStorage`), checkout, approve admin, auth member | E2E (Playwright) | API + Web + MySQL berjalan |
+| `apps/web/e2e/storefront.spec.ts` | Halaman `/` & `/products` merender kartu produk SSR | E2E (Playwright) | API `:8787`, Web `:5173`, MySQL `:3306` |
+| `apps/web/e2e/cart.spec.ts` | Tambah produk ke cart → badge cart bertambah → qty tersimpan setelah reload (`localStorage`) | E2E (Playwright) | API `:8787`, Web `:5173`, MySQL `:3306` |
+| `apps/web/e2e/checkout-admin.spec.ts` | Checkout order → `/order/:code` (`Menunggu Pembayaran`) → admin login & approve → `Sudah Dibayar` | E2E (Playwright) | API `:8787`, Web `:5173`, MySQL `:3306` |
+| `apps/web/e2e/member-auth.spec.ts` | Register member baru → logout → login kembali | E2E (Playwright) | API `:8787`, Web `:5173`, MySQL `:3306` |
+| `scripts/smoke.sh` | Smoke E2E via `curl` + `python3`: buat order lewat web proxy → admin approve → cek status `paid` | E2E (CLI) | API `:8787`, Web `:5173`, MySQL `:3306` ter-seed |
 
 ---
 
@@ -58,25 +71,31 @@ bun test
 bun test tests/orders.test.ts
 bun test tests/admin-auth.test.ts
 
-# Menjalankan hanya unit test (setelah folder apps/api/tests/unit/ dibuat)
+# Menjalankan hanya unit test (tanpa butuh Docker/MySQL)
 bun test tests/unit
 ```
 
-### Menjalankan Typecheck Web (`svelte-check`)
+### Menjalankan Typecheck (`tsc` + `svelte-check`)
 
 ```bash
-# Dari root repo
+# Dari root repo (menjalankan typecheck API dan svelte-check Web)
+bun run typecheck
+
+# Atau per workspace (perhatikan: --filter harus sebelum nama script)
+bun run --filter api typecheck
 bun run --filter web check
 ```
 
-### Menjalankan E2E Test Web (Playwright — setelah disiapkan di `apps/web`)
+### Menjalankan E2E Test Web (Playwright)
+
+Pastikan MySQL dev (`mysql` `:3306`) sudah menyala, dimigrasi, dan di-seed (`docker compose up -d --wait mysql && bun run db:migrate && bun run db:seed`). `apps/web/playwright.config.ts` akan menyalakan API & Web secara otomatis jika belum berjalan:
 
 ```bash
 cd apps/web
 bunx playwright test
 
 # Menjalankan satu file spec tertentu
-bunx playwright test e2e/checkout.spec.ts
+bunx playwright test e2e/checkout-admin.spec.ts
 ```
 
 ### Menjalankan Smoke Test (`scripts/smoke.sh`)
@@ -163,14 +182,14 @@ Catatan penting:
 
 ### B. E2E Test Web (Playwright di `apps/web/e2e/`)
 
-Saat menambahkan test di `apps/web/e2e/*.spec.ts`, gunakan selector berbasis peran/teks yang dilihat pengguna:
+Saat menambahkan test di `apps/web/e2e/*.spec.ts`, gunakan selector berbasis peran/teks yang dilihat pengguna. Pada mode dev Vite, tunggu hingga header terhidrasi (misalnya link `Login` di `banner` muncul) sebelum melakukan klik atau submit form agar aksi tidak terpicu sebelum event handler Svelte aktif:
 
 ```ts
 import { test, expect } from "@playwright/test";
 
 test("halaman produk menampilkan katalog", async ({ page }) => {
   await page.goto("/products");
-  await expect(page.getByText("Kaos Katun Maranatha")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Kaos Katun Maranatha" })).toBeVisible();
 });
 ```
 
@@ -215,9 +234,8 @@ Semua error dari API selalu berbentuk JSON `{ "error": "CODE" }` (dengan pengecu
   - **Solusi:** Hentikan proses/container yang memakai port `3308`, lalu jalankan ulang `docker compose up -d mysql-test`.
 
 - **Test flaky atau gagal di `db.test.ts` (`Expected: 8, Received: 10`)**
-  - **Penyebab:** Test file lain (seperti `admin-products.test.ts`) menambah data ke tabel `products`, dan `db.test.ts` tidak memanggil `resetToSeed()` sebelum mengecek jumlah produk seed.
-  - **Solusi:** Pastikan test yang mengandalkan jumlah data awal memanggil `await resetToSeed()` sebelum assertion, atau jalankan ulang setelah memastikan isolasi state di test terkait.
+  - **Penyebab:** Test file lain (seperti `admin-products.test.ts`) menambah data ke tabel `products`. `db.test.ts` kini memanggil `await resetToSeed()` sebelum assertion agar selalu terisolasi.
+  - **Solusi:** Pastikan test baru yang mengandalkan jumlah data awal juga memanggil `await resetToSeed()` sebelum assertion.
 
-- **Kendala khusus Windows pada `db:migrate`, `db:seed`, dan `bun run dev`**
-  - Script `db:migrate` dan `db:seed` di `apps/api/package.json` memakai ekspansi bash `${DATABASE_URL:-...}` yang di Windows terbaca literal sehingga memicu `ERR_INVALID_URL`. Selain itu, `apps/api/src/db/migrate.ts` hanya mengekspor `runMigrations()` tanpa blok `import.meta.main`.
-  - Saat menjalankan `bun run dev` dari root, `apps/api` berjalan dari `cwd` `apps/api` sehingga tidak otomatis memuat `.env` dari root repo (`DATABASE_URL is required`). Muat variabel `.env` ke environment shell terlebih dahulu sebelum menjalankan perintah API di Windows.
+- **Kendala khusus Windows pada `bun run dev` & Playwright `webServer`**
+  - Saat menjalankan `bun run dev` dari root secara langsung, `apps/api` berjalan dari `cwd` `apps/api` sehingga tidak otomatis membaca `.env` dari root repo (`DATABASE_URL is required`). Muat variabel `.env` ke environment shell lebih dulu (untuk Playwright, `apps/web/playwright.config.ts` sudah memuat `../../.env` otomatis ke `webServer.env` dan mengecek port `8787`/`5173` langsung agar tidak terganggu `http_proxy` lokal).
